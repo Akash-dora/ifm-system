@@ -3,6 +3,7 @@
 from fastapi import APIRouter, status
 
 from src.dependencies import AdminOrTechnician, AdminUser, DbSession
+from src.models import Asset, AssetHistory, MaintenancePlan
 from src.services.assets import service
 from src.services.assets.schemas import (
     AssetCreate,
@@ -21,7 +22,11 @@ assets_router = APIRouter(prefix="/assets", tags=["assets"])
 plans_router = APIRouter(prefix="/maintenance-plans", tags=["maintenance"])
 
 
-def _asset_detail_out(asset, history, plans) -> AssetDetailOut:
+def _asset_detail_out(
+    asset: Asset,
+    history: list[AssetHistory],
+    plans: list[MaintenancePlan],
+) -> AssetDetailOut:
     base = AssetOut.model_validate(asset)
     return AssetDetailOut(
         **base.model_dump(),

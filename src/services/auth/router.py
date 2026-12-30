@@ -4,6 +4,7 @@ from fastapi import APIRouter, status
 
 from src.config import get_settings
 from src.dependencies import AdminUser, CurrentUser, DbSession
+from src.models import User
 from src.security import create_access_token
 from src.services.auth import service
 from src.services.auth.schemas import (
@@ -21,7 +22,7 @@ users_router = APIRouter(prefix="/users", tags=["users"])
 audit_router = APIRouter(prefix="/audit-logs", tags=["audit"])
 
 
-def _token_response(user) -> TokenResponse:
+def _token_response(user: User) -> TokenResponse:
     settings = get_settings()
     token = create_access_token(user.id, user.role)
     return TokenResponse(

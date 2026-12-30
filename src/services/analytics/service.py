@@ -103,6 +103,14 @@ def _pending_maintenance_counts(db: Session) -> tuple[int, int]:
     return due, overdue
 
 
+def _overdue_work_order_filters(now) -> tuple:
+    """Conditions shared by every 'overdue work order' count."""
+    return (
+        WorkOrder.status.in_(ACTIVE_WORK_ORDER_STATUSES),
+        WorkOrder.sla_due_at < now,
+    )
+
+
 def _average_resolution_hours(db: Session) -> float | None:
     rows = db.execute(
         select(Issue.created_at, Issue.resolved_at).where(
@@ -158,12 +166,7 @@ def get_overview(db: Session) -> OverviewOut:
         issues_resolved=issues_resolved,
         issues_closed=issues_closed,
         work_orders_total=_count(db, WorkOrder),
-        work_orders_overdue=_count(
-            db,
-            WorkOrder,
-            WorkOrder.status.in_(ACTIVE_WORK_ORDER_STATUSES),
-            WorkOrder.sla_due_at < now,
-        ),
+        work_orders_overdue=_count(db, WorkOrder, *_overdue_work_order_filters(now)),
         avg_response_hours=_average_response_hours(db),
         avg_resolution_hours=_average_resolution_hours(db),
         avg_feedback_rating=_average_feedback_rating(db),
@@ -199,12 +202,7 @@ def get_work_order_analytics(db: Session) -> WorkOrdersAnalyticsOut:
         total=_count(db, WorkOrder),
         by_status=_grouped_counts(db, WorkOrder, WorkOrder.status, WORK_ORDER_STATUSES),
         by_priority=_grouped_counts(db, WorkOrder, WorkOrder.priority, PRIORITIES),
-        overdue=_count(
-            db,
-            WorkOrder,
-            WorkOrder.status.in_(ACTIVE_WORK_ORDER_STATUSES),
-            WorkOrder.sla_due_at < now,
-        ),
+        overdue=_count(db, WorkOrder, *_overdue_work_order_filters(now)),
         escalated=_count(db, WorkOrder, WorkOrder.escalation_level > 0),
         avg_time_spent_minutes=(
             round(float(avg_minutes), 2) if avg_minutes is not None else None

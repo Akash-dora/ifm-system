@@ -32,6 +32,15 @@ from src.time_utils import as_utc
 ACTIVE_WORK_ORDER_STATUSES = ("assigned", "in_progress", "blocked")
 CLOSED_ISSUE_STATUSES = ("resolved", "closed")
 
+# Declarative work-order state machine: current status -> allowed next statuses.
+WORK_ORDER_TRANSITIONS: dict[str, frozenset[str]] = {
+    "assigned": frozenset({"in_progress"}),
+    "in_progress": frozenset({"blocked", "resolved"}),
+    "blocked": frozenset({"in_progress", "resolved"}),
+    "resolved": frozenset({"closed"}),
+    "closed": frozenset(),
+}
+
 
 def _truncate(text: str | None, length: int = 300) -> str | None:
     if text is None:
@@ -50,6 +59,30 @@ def _add_history(
             note=_truncate(note),
         )
     )
+
+
+def _get_issue_history(db: Session, issue_id: int) -> list[IssueStatusHistory]:
+    return list(
+        db.scalars(
+            select(IssueStatusHistory)
+            .where(IssueStatusHistory.issue_id == issue_id)
+            .order_by(IssueStatusHistory.id)
+        )
+    )
+
+
+def _get_work_order_for_issue(db: Session, issue_id: int) -> WorkOrder | None:
+    return db.scalar(select(WorkOrder).where(WorkOrder.issue_id == issue_id))
+
+
+def _ensure_transition(work_order: WorkOrder, target_status: str) -> None:
+    """Raise a conflict when the work-order state machine forbids the move."""
+    allowed = WORK_ORDER_TRANSITIONS.get(work_order.status, frozenset())
+    if target_status not in allowed:
+        raise ConflictError(
+            f"Cannot move a work order from '{work_order.status}' "
+            f"to '{target_status}'"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -127,15 +160,11 @@ def get_issue_detail(
 ) -> tuple[Issue, WorkOrder | None, list[IssueStatusHistory]]:
     """Return an issue with its work order and status history if readable."""
     issue = get_issue_with_access(db, actor, issue_id)
-    work_order = db.scalar(select(WorkOrder).where(WorkOrder.issue_id == issue.id))
-    history = list(
-        db.scalars(
-            select(IssueStatusHistory)
-            .where(IssueStatusHistory.issue_id == issue.id)
-            .order_by(IssueStatusHistory.id)
-        )
+    return (
+        issue,
+        _get_work_order_for_issue(db, issue.id),
+        _get_issue_history(db, issue.id),
     )
-    return issue, work_order, history
 
 
 def list_issue_history(
@@ -143,13 +172,7 @@ def list_issue_history(
 ) -> list[IssueStatusHistory]:
     """Return the status history of an issue the actor may read."""
     issue = get_issue_with_access(db, actor, issue_id)
-    return list(
-        db.scalars(
-            select(IssueStatusHistory)
-            .where(IssueStatusHistory.issue_id == issue.id)
-            .order_by(IssueStatusHistory.id)
-        )
-    )
+    return _get_issue_history(db, issue.id)
 
 
 def add_feedback(
@@ -207,8 +230,7 @@ def assign_work_order(
     issue = get_issue(db, issue_id)
     if issue.status in CLOSED_ISSUE_STATUSES:
         raise ConflictError("Resolved or closed issues cannot be assigned")
-    existing = db.scalar(select(WorkOrder.id).where(WorkOrder.issue_id == issue.id))
-    if existing is not None:
+    if _get_work_order_for_issue(db, issue.id) is not None:
         raise ConflictError("A work order already exists for this issue")
 
     technician = db.get(User, technician_id)
@@ -285,22 +307,25 @@ def get_work_order(db: Session, actor: User, work_order_id: int) -> WorkOrder:
     return get_work_order_with_access(db, actor, work_order_id)
 
 
+def _sync_issue_status(
+    db: Session, issue: Issue, status: str, actor: User, note: str | None
+) -> None:
+    """Mirror a work-order status on its issue and append a history entry."""
+    issue.status = status
+    _add_history(db, issue.id, status, actor.id, note)
+
+
 def start_work_order(
     db: Session, actor: User, work_order_id: int, note: str | None
 ) -> WorkOrder:
     """Move a work order to ``in_progress`` (assigned or blocked -> in progress)."""
     work_order = get_work_order_with_access(db, actor, work_order_id)
-    if work_order.status not in ("assigned", "blocked"):
-        raise ConflictError(
-            f"Cannot start a work order in status '{work_order.status}'"
-        )
-    now = utc_now()
+    _ensure_transition(work_order, "in_progress")
     work_order.status = "in_progress"
     if work_order.started_at is None:
-        work_order.started_at = now
+        work_order.started_at = utc_now()
     issue = get_issue(db, work_order.issue_id)
-    issue.status = "in_progress"
-    _add_history(db, issue.id, "in_progress", actor.id, note or "Work started")
+    _sync_issue_status(db, issue, "in_progress", actor, note or "Work started")
     record_audit(db, actor.id, "work_order.started", "work_order", work_order.id, note)
     db.commit()
     db.refresh(work_order)
@@ -312,15 +337,13 @@ def block_work_order(
 ) -> WorkOrder:
     """Move an in-progress work order to ``blocked``; a reason is mandatory."""
     work_order = get_work_order_with_access(db, actor, work_order_id)
-    if work_order.status != "in_progress":
-        raise ConflictError("Only in-progress work orders can be blocked")
+    _ensure_transition(work_order, "blocked")
     reason = (note or "").strip()
     if not reason:
         raise BadRequestError("A reason is required when blocking a work order")
     work_order.status = "blocked"
     issue = get_issue(db, work_order.issue_id)
-    issue.status = "blocked"
-    _add_history(db, issue.id, "blocked", actor.id, reason)
+    _sync_issue_status(db, issue, "blocked", actor, reason)
     record_audit(
         db, actor.id, "work_order.blocked", "work_order", work_order.id, reason
     )
@@ -334,10 +357,7 @@ def resolve_work_order(
 ) -> WorkOrder:
     """Record completion details and move the work order and issue to ``resolved``."""
     work_order = get_work_order_with_access(db, actor, work_order_id)
-    if work_order.status not in ("in_progress", "blocked"):
-        raise ConflictError(
-            f"Cannot resolve a work order in status '{work_order.status}'"
-        )
+    _ensure_transition(work_order, "resolved")
     now = utc_now()
     notes = payload.resolution_notes.strip()
     work_order.status = "resolved"
@@ -346,9 +366,8 @@ def resolve_work_order(
     work_order.time_spent_minutes = payload.time_spent_minutes
     work_order.parts_used = payload.parts_used.strip() if payload.parts_used else None
     issue = get_issue(db, work_order.issue_id)
-    issue.status = "resolved"
     issue.resolved_at = now
-    _add_history(db, issue.id, "resolved", actor.id, f"Resolved: {notes}")
+    _sync_issue_status(db, issue, "resolved", actor, f"Resolved: {notes}")
     record_audit(
         db,
         actor.id,
@@ -367,13 +386,11 @@ def close_work_order(
 ) -> WorkOrder:
     """Close a resolved work order after verification by the administrator."""
     work_order = get_work_order_with_access(db, actor, work_order_id)
-    if work_order.status != "resolved":
-        raise ConflictError("Only resolved work orders can be closed")
+    _ensure_transition(work_order, "closed")
     work_order.status = "closed"
     work_order.closed_at = utc_now()
     issue = get_issue(db, work_order.issue_id)
-    issue.status = "closed"
-    _add_history(db, issue.id, "closed", actor.id, note or "Closed after verification")
+    _sync_issue_status(db, issue, "closed", actor, note or "Closed after verification")
     record_audit(db, actor.id, "work_order.closed", "work_order", work_order.id, note)
     db.commit()
     db.refresh(work_order)
