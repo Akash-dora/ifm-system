@@ -24,6 +24,7 @@
 9. [Limitations and future work](#9-limitations-and-future-work)
 10. [Conclusion](#10-conclusion)
 11. [Appendix: commit history and reproduction](#11-appendix-commit-history-and-reproduction)
+12. [Screenshots](#12-screenshots)
 
 ---
 
@@ -553,3 +554,44 @@ python -m black --check src tests
 
 To inspect the refactor in isolation: `git show 9faa253`. To inspect the
 implementation before the refactor: `git show 6fcce84:src/services/issues/service.py`.
+
+## 12. Screenshots
+
+Screenshots of the running service were captured from `http://127.0.0.1:8000`
+and are stored in [`docs/screenshots/`](screenshots/). A standalone index with
+the reproduction steps is in [`docs/SCREENSHOTS.md`](SCREENSHOTS.md).
+
+**Figure 1 – Swagger UI overview (`/docs`).**
+
+![Swagger UI overview](screenshots/01-swagger-overview.png)
+
+**Figure 2 – Authentication, users and audit endpoints, with padlock icons for
+token-protected operations.**
+
+![Auth endpoints](screenshots/02-auth-endpoints.png)
+
+**Figure 3 – Facility and booking endpoints.**
+
+![Facility and booking endpoints](screenshots/03-facilities-bookings.png)
+
+**Figure 4 – Issue, work-order and SLA escalation endpoints.**
+
+![Issue and work-order endpoints](screenshots/04-issues-work-orders.png)
+
+**Figure 5 – Authenticated `GET /api/v1/auth/me` returning `200 OK` for the
+logged-in user (bearer token redacted in the curl preview).**
+
+![Authenticated request](screenshots/05-authenticated-request.png)
+
+**Figure 6 – Health check (`GET /health`).**
+
+![Health check](screenshots/06-health-check.png)
+
+**Figure 7 – Authorisation enforced: `GET /api/v1/users` without a token
+returns `401 Not authenticated`.**
+
+![Unauthenticated request rejected](screenshots/07-unauthenticated-401.png)
+
+**Figure 8 – ReDoc API reference (`/redoc`) listing every service group.**
+
+![ReDoc overview](screenshots/08-redoc-overview.png)

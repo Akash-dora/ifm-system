@@ -351,11 +351,27 @@ this version and are documented as future work:
 - The default development JWT secret fallback exists only to keep local setup
   frictionless; production deployments must provide `JWT_SECRET_KEY`.
 
+## Screenshots
+
+Screenshots of the running API are in [`docs/screenshots/`](docs/screenshots/),
+with captions and reproduction steps in
+[docs/SCREENSHOTS.md](docs/SCREENSHOTS.md). They show the Swagger UI at `/docs`
+(overview, auth endpoints, facilities/bookings, issues/work-orders), an
+authenticated `GET /api/v1/auth/me` call returning `200 OK`, the `/health`
+check, a `401 Not authenticated` response for an admin endpoint called without
+a token, and the ReDoc reference at `/redoc`.
+
+![Swagger UI overview](docs/screenshots/01-swagger-overview.png)
+
 ## Documentation map
 
 - [docs/REPORT.md](docs/REPORT.md) – assignment write-up: service prioritisation,
   architecture, use of AI coding assistant, conventional coding and AI-assisted
-  refactoring, test evidence and conclusion.
+  refactoring, test evidence, conclusion and screenshots.
+- [docs/IFM_Assignment_Report_with_Screenshots.docx](docs/IFM_Assignment_Report_with_Screenshots.docx)
+  – formatted Word version of the report including all eight screenshots.
+- [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) – annotated screenshots of the
+  running API.
 - [docs/API.md](docs/API.md) – complete endpoint reference with roles, payloads
   and status codes.
 - [AI_ENGINEERING_JOURNAL.md](AI_ENGINEERING_JOURNAL.md) – chronological prompt
