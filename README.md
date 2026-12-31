@@ -15,6 +15,7 @@ Lab assignment (M.Tech Computer Engineering, VJTI, Academic Year 2026–2027).
 | **Student** | Akash Santosh Vasavala |
 | **Roll number** | 262050022 |
 | **Repository** | <https://github.com/Akash-dora/ifm-system> |
+| **Workflow repository** | <https://github.com/Akash-dora/ifm-agentic-workflow> |
 | **Main report** | [docs/REPORT.md](docs/REPORT.md) |
 | **API reference** | [docs/API.md](docs/API.md) |
 | **AI engineering journal** | [AI_ENGINEERING_JOURNAL.md](AI_ENGINEERING_JOURNAL.md) |
