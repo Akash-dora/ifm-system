@@ -376,7 +376,10 @@ with captions and reproduction steps in
 (overview, auth endpoints, facilities/bookings, issues/work-orders), an
 authenticated `GET /api/v1/auth/me` call returning `200 OK`, the `/health`
 check, a `401 Not authenticated` response for an admin endpoint called without
-a token, and the ReDoc reference at `/redoc`.
+a token, and the ReDoc reference at `/redoc`. Figures 9–14 cover the Service 5
+and 6 increment: a live notifications inbox and unread count, the Notifications
+group in ReDoc, the analytics overview with the three notification KPIs, an
+idempotent maintenance reminder sweep, and the final verification gates.
 
 ![Swagger UI overview](docs/screenshots/01-swagger-overview.png)
 

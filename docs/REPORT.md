@@ -567,8 +567,10 @@ implementation before the refactor: `git show 6fcce84:src/services/issues/servic
 
 ## 12. Screenshots
 
-Screenshots of the running service were captured from `http://127.0.0.1:8000`
-and are stored in [`docs/screenshots/`](screenshots/). A standalone index with
+Screenshots of the running service were captured from a locally running
+instance (`http://127.0.0.1:8000` for the original captures in Figures 1–8 and
+`http://127.0.0.1:8010` for the Service 5 and 6 captures in Figures 9–13) and
+are stored in [`docs/screenshots/`](screenshots/). A standalone index with
 the reproduction steps is in [`docs/SCREENSHOTS.md`](SCREENSHOTS.md).
 
 **Figure 1 – Swagger UI overview (`/docs`).**
@@ -602,6 +604,42 @@ returns `401 Not authenticated`.**
 
 ![Unauthenticated request rejected](screenshots/07-unauthenticated-401.png)
 
-**Figure 8 – ReDoc API reference (`/redoc`) listing every service group.**
+**Figure 8 — ReDoc API reference (`/redoc`) listing every service group.**
 
 ![ReDoc overview](screenshots/08-redoc-overview.png)
+
+**Figure 9 — Notifications inbox executed live in Swagger UI as the member
+user: `GET /api/v1/notifications` returns `200 OK` with the issue-created
+acknowledgement and a notification for every issue status change.**
+
+![Notifications inbox live response](screenshots/09-notifications-inbox-response.png)
+
+**Figure 10 — ReDoc Notifications section listing the five new endpoints:
+list notifications, unread count, mark all read, mark one read and the
+admin-only maintenance reminder sweep.**
+
+![ReDoc notifications section](screenshots/10-redoc-notifications.png)
+
+**Figure 11 — `GET /api/v1/analytics/overview` live response (`200 OK`) showing
+the three notification KPIs added during the Service 5 review at the end of the
+payload: `notifications_total`, `notifications_unread` and
+`notifications_high_priority_unread`.**
+
+![Analytics overview with notification KPIs](screenshots/11-analytics-overview-notification-kpis.png)
+
+**Figure 12 — `GET /api/v1/notifications/unread-count` live response for the
+administrator (`unread: 2`, `high_priority_unread: 1`, `total: 2`).**
+
+![Unread count live response](screenshots/12-unread-count-response.png)
+
+**Figure 13 — Idempotent maintenance reminder sweep: repeating
+`POST /api/v1/notifications/maintenance-reminders?within_days=3` creates 0 new
+notifications and skips all 4 duplicates.**
+
+![Idempotent maintenance reminder sweep](screenshots/13-maintenance-reminders-idempotent.png)
+
+**Figure 14 — Final verification gates after adding Service 6 and the Service 5
+KPIs: 102 tests passed, `ruff check .` clean and `black --check src tests`
+clean.**
+
+![Final verification gates](screenshots/14-verification-gates.png)
