@@ -29,6 +29,9 @@ class OverviewOut(BaseModel):
     maintenance_plans_active: int
     maintenance_plans_due: int
     maintenance_plans_overdue: int
+    notifications_total: int
+    notifications_unread: int
+    notifications_high_priority_unread: int
 
 
 class IssuesAnalyticsOut(BaseModel):

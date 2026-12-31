@@ -42,18 +42,18 @@ The deliverables are:
 
 | Deliverable | Where it lives |
 |-------------|----------------|
-| Working backend implementation of five services | `src/` |
-| Automated test suite | `tests/` (92 collected tests) |
+| Working backend implementation of six services | `src/` |
+| Automated test suite | `tests/` (102 collected tests) |
 | Public GitHub repository | <https://github.com/Akash-dora/ifm-system> |
 | This write-up | `docs/REPORT.md` |
 | Endpoint reference | `docs/API.md` |
 | AI interaction log with validation notes | `AI_ENGINEERING_JOURNAL.md` |
 | Project overview and setup guide | `README.md` |
 
-The result is a FastAPI REST service with **45 operations across 38 paths**,
+The result is a FastAPI REST service with **50 operations across 43 paths**,
 backed by SQLAlchemy 2.x and SQLite, with JWT authentication, role- and
 ownership-based authorisation, an audit trail, and generated OpenAPI
-documentation. The final state passes **92 tests**, `ruff check .` with zero
+documentation. The final state passes **102 tests**, `ruff check .` with zero
 findings (and no per-file ignore rules), and `black --check src tests`.
 
 ## 2. Service prioritisation and traceability
@@ -70,7 +70,7 @@ The two earlier reports for this domain provide the requirements baseline:
   `UC01`–`UC07`, entity–boundary–control analysis and UI designs.
 
 The stories marked **High** and having no unresolved dependency were selected
-as the top-priority scope. They group naturally into four domain services, to
+as the top-priority scope. They group naturally into five domain services, to
 which the mandatory cross-cutting authentication and authorisation service is
 added:
 
@@ -81,12 +81,19 @@ added:
 | **S3 – Issue & Work Order** | `US-INF-001`, `002`, `004`, `005`, `006`; `FR-INF-004`, `006`, `007`, `009`–`016` | The largest High-priority cluster: complaint logging, tracking, assignment, technician workflow, SLA and escalation. |
 | **S4 – Asset & Preventive Maintenance** | `US-INF-007`, `008`, `009`; `FR-INF-001`–`003`, `017`–`019` | High-priority asset register and preventive-maintenance scheduling that the work-order process and KPIs build on. |
 | **S5 – Analytics & Reporting** | `US-INF-014` (split into `014A`–`014C`); `FR-INF-028` | High-priority management dashboard that aggregates the data produced by S2–S4. |
+| **S6 – Notifications & Reminders** | `FR-INF-006`, `FR-INF-008`, `FR-INF-015`, `FR-INF-019`, `FR-INF-022`; in-app notification kinds; reminder sweep | High-priority operational communication: complainants and technicians/admins are notified in-app about issue progress, assignment, escalation and booking decisions, and due preventive maintenance. |
 
 Lower-priority or dependent items (photo uploads, QR code generation, AMC/CMC
 contracts, fire-safety inventory, budgets, inspection checklists, energy
-monitoring, notification delivery) were deliberately left out of this
+monitoring, external e-mail/SMS notification delivery) were deliberately left out of this
 increment. Section 6 gives a requirement-by-requirement status so that the
 partial coverage is explicit rather than implied.
+
+The S5 review and the new S6 service were delivered with a five-stage
+multi-agent workflow (Planner → Developer → Test → Security → Reviewer).
+Each stage produced a Markdown artifact in `docs/agentic/`; the reusable
+workflow engine and role definitions are published in the companion
+repository <https://github.com/Akash-dora/ifm-agentic-workflow>.
 
 ## 3. Architecture and design decisions
 
@@ -115,7 +122,7 @@ public HTTP API without mocking internal functions.
 
 ### 3.2 Data model
 
-Ten tables capture the domain:
+Eleven tables capture the domain:
 
 - `users` – email, password hash, name, role (`admin`, `technician`, `member`),
   active flag.
@@ -137,6 +144,8 @@ Ten tables capture the domain:
 - `asset_history` – append-only history of registration, relocation, status
   change and maintenance events.
 - `audit_logs` – actor, action, entity type and id, details, timestamp.
+- `notifications` – in-app notification centre rows: recipient, kind, title,
+  message, priority, entity link, read state and a unique dedupe key.
 
 Dates and times are stored through a small `UTCDateTime` type decorator so that
 SQLite's naive timestamps behave as UTC-aware values in Python. SQLite foreign
@@ -214,7 +223,7 @@ and correct anything that did not match the rules.
 The assistant was most useful for:
 
 - Turning the requirement IDs into a consistent package skeleton (schemas,
-  service, router) for all five services in one pass.
+  service, router) for all services in one pass.
 - Drafting the SQLAlchemy models with check constraints and the corresponding
   Pydantic schemas.
 - Drafting the first version of the pytest fixtures and the large table of
@@ -402,18 +411,18 @@ functional requirement so the boundaries of the increment are clear.
 | FR-INF-005 | Attach photos/videos up to configured limits | Not implemented |
 | FR-INF-006 | Unique complaint ID and acknowledgement on submission | Unique ticket ID **implemented**; acknowledgement is the synchronous `201` response (no e-mail/SMS) |
 | FR-INF-007 | Display current status to complainant | **Implemented** (`GET /issues/{id}`, history, status timeline) |
-| FR-INF-008 | Notify complainant on every status change | Not implemented (no notification channel) |
+| FR-INF-008 | Notify complainant on every status change | **Implemented as an in-app notification**: every issue status change creates an `issue_status_changed` notification for the reporter; no external e-mail/SMS delivery |
 | FR-INF-009 | One feedback entry with rating per resolved complaint | **Implemented** (rating 1–5, one entry, only after resolved/closed) |
 | FR-INF-010 | Convert complaint to work order with priority and severity | **Implemented** (assignment with explicit or default priority) |
 | FR-INF-011 | Assign to internal technician or external contractor with valid contract | Internal active technician **implemented**; external contractor/contracts not implemented |
 | FR-INF-012 | Technician updates status, completion notes, photos from mobile | Status, notes, time and parts **implemented**; photo upload not implemented (client-agnostic REST API) |
 | FR-INF-013 | Scan asset QR, display details, link asset to open work order | Not implemented (QR scanning/linking) |
 | FR-INF-014 | SLA response/resolution due time per priority; breach flag | **Implemented** (configurable hours per priority, `sla_breached`, `overdue_only` filter) |
-| FR-INF-015 | Escalate breached work order to next authority and notify | Escalation state, level, timestamp and audit **implemented** via `POST /work-orders/escalate-overdue`; escalation matrix and notification delivery not implemented |
+| FR-INF-015 | Escalate breached work order to next authority and notify | Escalation state, level, timestamp and audit **implemented** via `POST /work-orders/escalate-overdue`; in-app `work_order_escalated` notifications to active admins and the active assigned technician; the escalation matrix (notifying further authorities) is not implemented |
 | FR-INF-016 | Close work order only after verification by authorised verifier | **Implemented** (admin-only `/close`, only from `resolved`) |
 | FR-INF-017 | Define PM schedule (task, frequency, start date) per asset | **Implemented** (per asset; asset-type-level templates not implemented) |
 | FR-INF-018 | Generate PM work order automatically on each due date | **Partially**: plans become due/overdue and are queryable, but no scheduler creates work orders automatically |
-| FR-INF-019 | Reminder before preventive task is due | Not implemented |
+| FR-INF-019 | Reminder before preventive task is due | **Implemented as an in-app notification**: the admin-triggered maintenance reminder sweep creates `maintenance_due` notifications for active admins and technicians (default window from `REMINDER_LOOKAHEAD_DAYS`); no external delivery |
 | FR-INF-020 | Record inspection findings, flag for major repair/replacement | Not implemented |
 | FR-INF-021–027, 029 | AMC/CMC contracts, fire equipment, budgets, inspection checklists, energy | Not implemented (outside selected top-priority services) |
 | FR-INF-028 | Role-based dashboards: pending complaints, average response/resolution time, PM compliance, AMC/CMC status, expenditure | **Partially implemented**: complaint KPIs, average response/resolution time, feedback rating, work-order backlog/escalations, PM due/overdue, facility and booking metrics; AMC/CMC and budget expenditure are absent because those modules are out of scope |
@@ -440,19 +449,20 @@ persistence are all covered together.
 | `tests/test_assets.py` | 13 | Asset creation, read/write permissions, duplicate serial per type, filters, relocation/status history, retirement deactivating plans, plan creation, due/overdue filters, rescheduling, roll-forward on completion (overdue and early), inactive plan rejection |
 | `tests/test_schedule.py` | 5 | `add_months` clamping (leap and non-leap), all six frequencies, invalid frequency, UTC normalisation, elapsed-hours rounding |
 | `tests/test_analytics.py` | 7 | The seeded scenario asserts every field of the overview and the four breakdown endpoints, zero-state behaviour, admin-only access for all five endpoints |
-| **Total** | **82 functions → 92 collected** | |
+| `tests/test_notifications.py` | 10 | Issue creation and status-change notifications, work-order assignment and escalation notifications, booking decision notifications, idempotent admin-triggered maintenance reminder sweep, inbox scoping/limit/read state, database constraints and dedupe key, admin-only sweep access, notification KPIs in the analytics overview |
+| **Total** | **92 functions → 102 collected** | |
 
 Final gate results (run from the repository root):
 
 ```text
 > .\venv\Scripts\python.exe -m pytest
-92 passed, 1 warning in 8.23s
+102 passed, 1 warning in 9.40s
 
 > .\venv\Scripts\python.exe -m ruff check .
 All checks passed!
 
 > .\venv\Scripts\python.exe -m black --check src tests
-43 files would be left unchanged.
+48 files would be left unchanged.
 ```
 
 The single warning is a third-party Starlette deprecation notice about the
@@ -460,7 +470,7 @@ The single warning is a third-party Starlette deprecation notice about the
 SQLite database file confirmed that application startup creates the schema and
 the bootstrap administrator, that the administrator can log in, register a
 facility and read the dashboard, and that `/docs`, `/redoc` and `/openapi.json`
-(38 paths, 45 operations) are served.
+(43 paths, 50 operations) are served.
 
 ## 8. Challenges and how they were resolved
 
@@ -493,7 +503,7 @@ facility and read the dashboard, and that `/docs`, `/redoc` and `/openapi.json`
 
 ## 9. Limitations and future work
 
-- **Partial FR coverage** as listed in Section 6, most notably notifications,
+- **Partial FR coverage** as listed in Section 6, most notably external notification delivery,
   file uploads, QR codes, automatic PM work-order generation, AMC/CMC and
   budget modules.
 - **No background scheduler.** SLA breach flags are computed on read, and
@@ -514,9 +524,9 @@ facility and read the dashboard, and that `/docs`, `/redoc` and `/openapi.json`
 The assignment set out to implement the top-priority IFM services with an
 authentication and authorisation service and to demonstrate AI coding
 assistance, conventional coding and AI-assisted refactoring. The delivered
-backend implements five services and 45 operations with a consistent layered
+backend implements six services and 50 operations with a consistent layered
 structure, database-enforced constraints, role- and ownership-based
-authorisation and an audit trail. The 92-test suite, a clean Ruff run with no
+authorisation and an audit trail. The 102-test suite, a clean Ruff run with no
 suppressions and Black formatting are the objective evidence that the final
 state behaves as described.
 

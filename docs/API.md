@@ -83,7 +83,7 @@ Recorded actions: `user.registered`, `user.logged_in`, `user.updated`,
 `work_order.blocked`, `work_order.resolved`, `work_order.closed`,
 `work_order.escalated`, `asset.created`, `asset.updated`,
 `maintenance_plan.created`, `maintenance_plan.updated`,
-`maintenance_plan.completed`.
+`maintenance_plan.completed`, `notifications.maintenance_reminders`.
 
 ## 4. Facilities
 
@@ -211,7 +211,7 @@ Month-end clamping examples: `2026-01-31` + monthly → `2026-02-28`;
 
 | Method | Path | Response summary |
 |--------|------|------------------|
-| GET | `/api/v1/analytics/overview` | `facilities_total`, `facilities_available`, `facilities_under_maintenance`, `bookings_total`, `bookings_pending`, `bookings_approved`, `issues_total`, `issues_open`, `issues_resolved`, `issues_closed`, `work_orders_total`, `work_orders_overdue`, `avg_response_hours`, `avg_resolution_hours`, `avg_feedback_rating`, `assets_total`, `assets_under_maintenance`, `maintenance_plans_active`, `maintenance_plans_due`, `maintenance_plans_overdue` |
+| GET | `/api/v1/analytics/overview` | `facilities_total`, `facilities_available`, `facilities_under_maintenance`, `bookings_total`, `bookings_pending`, `bookings_approved`, `issues_total`, `issues_open`, `issues_resolved`, `issues_closed`, `work_orders_total`, `work_orders_overdue`, `avg_response_hours`, `avg_resolution_hours`, `avg_feedback_rating`, `assets_total`, `assets_under_maintenance`, `maintenance_plans_active`, `maintenance_plans_due`, `maintenance_plans_overdue`, `notifications_total`, `notifications_unread`, `notifications_high_priority_unread` |
 | GET | `/api/v1/analytics/issues` | `total`, `by_status`, `by_category`, `by_urgency`, `avg_resolution_hours`, `avg_feedback_rating` |
 | GET | `/api/v1/analytics/work-orders` | `total`, `by_status`, `by_priority`, `overdue`, `escalated`, `avg_time_spent_minutes` |
 | GET | `/api/v1/analytics/facilities` | `by_status`, `by_building`, `bookings_by_status`, `top_facilities` (top 5 by approved bookings: `facility_id`, `facility_name`, `approved_bookings`, `approved_hours`) |
@@ -235,10 +235,57 @@ Definitions:
 - `escalated` work orders have `escalation_level > 0`.
 - `maintenance_due` counts active plans with `next_due_date <= today`;
   `maintenance_overdue` counts active plans with `next_due_date < today`.
+- `notifications_total` counts all `notifications` rows;
+  `notifications_unread` counts rows with `is_read = false`;
+  `notifications_high_priority_unread` counts rows with
+  `is_read = false` and `priority in ('high', 'critical')`.
 
 ---
 
-## 11. End-to-end example (PowerShell)
+## 11. Notifications and reminders (in-app only)
+
+The notification centre is in-app only: no external e-mail, SMS or push
+delivery is configured or used.
+
+| Method | Path | Role | Query / Path params | Success | Notes |
+|--------|------|------|----------------------|---------|-------|
+| GET | `/api/v1/notifications` | Authenticated | Query: `unread_only` (bool), `kind` (one of the kinds below), `priority` (`normal`/`high`/`critical`), `limit` (1–200, default 50) | `200` list | Returns the caller's notifications, newest first. Filters combine with the limit applied after filtering. |
+| GET | `/api/v1/notifications/unread-count` | Authenticated | – | `200` | `{"unread": <int>, "high_priority_unread": <int>, "total": <int>}` for the caller. |
+| POST | `/api/v1/notifications/read-all` | Authenticated | – | `200` | `{"marked_read": <int>, "unread": <int>}`; marks the caller's unread rows as read. |
+| POST | `/api/v1/notifications/{notification_id}/read` | Authenticated | Path: `notification_id` | `200` notification | Marks that notification read (idempotent); the row must belong to the caller, otherwise `404`. |
+| POST | `/api/v1/notifications/maintenance-reminders` | Admin | Query: `within_days` (0–30; default from `REMINDER_LOOKAHEAD_DAYS`, clamped to 0–30) | `200` | Runs the reminder sweep (see below). |
+
+Notification kinds: `issue_created`, `issue_status_changed`,
+`work_order_assigned`, `work_order_escalated`, `booking_decided`,
+`maintenance_due`. Priorities: `normal`, `high`, `critical`.
+
+Notification fields: `id`, `kind`, `title`, `message`, `priority`,
+`entity_type`, `entity_id`, `is_read`, `read_at`, `created_at`.
+`user_id` and `dedupe_key` are internal and never exposed in API responses.
+
+Event sources (all recipients must be active):
+
+| Event | Kind | Recipient | Priority |
+|-------|------|-----------|----------|
+| Issue created | `issue_created` | Issue reporter | `normal` |
+| Issue status change (open/assigned/in_progress/blocked/resolved/closed) | `issue_status_changed` | Issue reporter | `normal` |
+| Work-order assignment | `work_order_assigned` | Assigned technician | `normal` |
+| Work-order escalation (overdue) | `work_order_escalated` | Active admins and the active assigned technician | `high` |
+| Booking approved or rejected | `booking_decided` | Booking owner | `normal` |
+| Maintenance plan due/overdue (sweep) | `maintenance_due` | Active admins and technicians | `high` if overdue, otherwise `normal` |
+
+Reminder sweep: selects active maintenance plans whose asset is not
+retired and whose `next_due_date` is `<= today + within_days`. For each such
+plan, one notification is created per active admin and technician unless a
+notification with the same dedupe key already exists; repeated sweeps for
+the same plan and due date create nothing and are reported in
+`duplicates_skipped`. The result reports `within_days`, `window_end`,
+`plans_scanned`, `notifications_created`, `duplicates_skipped` and
+`overdue_plans`.
+
+---
+
+## 12. End-to-end example (PowerShell)
 
 ```powershell
 $base = "http://127.0.0.1:8000/api/v1"

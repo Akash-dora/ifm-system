@@ -15,6 +15,7 @@ from src.services.facilities.schemas import (
     FacilityCreate,
     FacilityUpdate,
 )
+from src.services.notifications.service import notify_user
 from src.time_utils import as_utc
 
 # ---------------------------------------------------------------------------
@@ -245,6 +246,19 @@ def approve_booking(
     record_audit(
         db, actor.id, "booking.approved", "booking", booking.id, f"{booking.reference}"
     )
+    approval_message = f"Your booking {booking.reference} was approved."
+    if reason:
+        approval_message = f"{approval_message} Reason: {reason}"
+    notify_user(
+        db,
+        user_id=booking.user_id,
+        kind="booking_decided",
+        title=f"Booking {booking.reference} approved",
+        message=approval_message,
+        entity_type="booking",
+        entity_id=booking.id,
+        event_key=f"booking_decided:booking:{booking.id}:approved",
+    )
     db.commit()
     db.refresh(booking)
     return booking
@@ -272,6 +286,16 @@ def reject_booking(
         "booking",
         booking.id,
         f"{booking.reference}: {reason}",
+    )
+    notify_user(
+        db,
+        user_id=booking.user_id,
+        kind="booking_decided",
+        title=f"Booking {booking.reference} rejected",
+        message=f"Your booking {booking.reference} was rejected. Reason: {reason}",
+        entity_type="booking",
+        entity_id=booking.id,
+        event_key=f"booking_decided:booking:{booking.id}:rejected",
     )
     db.commit()
     db.refresh(booking)

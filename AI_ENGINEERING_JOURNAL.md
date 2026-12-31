@@ -9,6 +9,8 @@ a human, and what was accepted, modified or rejected.
   part of the delivered IFM System; the entries are kept here for continuity.
 - **Part B (Interactions 6–14)** records the work on the **Infrastructure and
   Facilities Management (IFM) System** delivered in this repository.
+- **Part C (Interactions 15–20)** records the multi-agent workflow run that
+  delivered the S5 review and the S6 Notifications & Reminders service.
 
 ---
 
@@ -300,5 +302,67 @@ were pushed to `main`.
 confirmed `.env` and database files are ignored by git, and confirmed the
 pushed repository contents. The write-up's coverage table was checked against
 the FRS to ensure partial and missing requirements are stated honestly.
+
+**Decision.** Accepted.
+
+## Part C — Multi-agent development workflow (services 5 and 6)
+
+### Interaction 15 – Planner agent
+
+**Prompt.** "Read the requirements and implement a five-stage multi-agent workflow (Planner → Developer → Test → Security → Reviewer) and use it to review service 5 (Analytics) and implement service 6 (Notifications & Reminders) for the IFM System. Produce the plan with data model, API contracts, event hooks and 17 acceptance criteria."
+
+**AI suggestion.** A 276-line plan at `docs/agentic/01-planner.md` with the Notification model, the notification service API, the event hooks in the issue/facility services, the admin-triggered reminder sweep and the three new analytics KPIs.
+
+**Human validation.** The plan was checked against the requirements catalogue and the existing code before any code was written.
+
+**Decision.** Accepted.
+
+### Interaction 16 – Developer agent
+
+**Prompt.** "Implement only the production/config changes from the plan. Do not modify tests."
+
+**AI suggestion.** Added the `Notification` model, config setting `REMINDER_LOOKAHEAD_DAYS`, the notifications service/router, transactional event hooks (issue creation, issue status changes, work-order assignment, escalation, booking decisions, maintenance reminder sweep) and the three notification KPIs on the analytics overview.
+
+**Human validation.** Baseline 92 tests still passed; ruff and black clean.
+
+**Decision.** Accepted.
+
+### Interaction 17 – Test agent
+
+**Prompt.** "Add behavioural tests for the new endpoints, event hooks, dedupe/idempotency and security boundaries. Do not modify production code."
+
+**AI suggestion.** New `tests/test_notifications.py` (10 tests) plus notification KPI assertions in `tests/test_analytics.py`; full suite 102 passed, ruff and black clean.
+
+**Human validation.** Tests were run through the public API and in-memory SQLite fixtures; counts and failures were checked.
+
+**Decision.** Accepted.
+
+### Interaction 18 – Security agent
+
+**Prompt.** "Audit the complete diff for trust boundaries, IDOR, role checks, input bounds and secret leakage; add abuse tests if gaps exist."
+
+**AI suggestion.** No defects found; the added tests already cover cross-user read denial (404), inbox scoping, admin-only sweep access and database constraint rejection.
+
+**Human validation.** Each finding was verified against the code.
+
+**Decision.** Accepted (PASS).
+
+### Interaction 19 – Reviewer agent
+
+**Prompt.** "Review the diff, stage artifacts and plan conformance; give a verdict."
+
+**AI suggestion.** `VERDICT: APPROVE` after checking plan conformance, gates (102 passed, ruff clean, black clean) and documentation gaps.
+
+**Human validation.** Documentation updates for README, API.md, REPORT.md and this journal were done in a follow-up pass.
+
+**Decision.** Accepted.
+
+### Interaction 20 – Release and publication
+
+**Prompt.** "Update the main project docs, commit, create the GitHub repositories and push."
+
+**AI suggestion.** Updated README/API/REPORT/journal for the sixth service and the new counts (50 operations / 43 paths, 102 tests), created the companion workflow repository with the engine, role definitions, tests, example config, report (Markdown and Word) and saved run artifacts.
+
+**Human validation.** Commit hashes and remote links were verified.
 
 **Decision.** Accepted.

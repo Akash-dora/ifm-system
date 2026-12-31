@@ -9,6 +9,7 @@ from src.models import (
     Facility,
     Issue,
     MaintenancePlan,
+    Notification,
     WorkOrder,
     utc_now,
 )
@@ -144,7 +145,10 @@ def _average_feedback_rating(db: Session) -> float | None:
 
 
 def get_overview(db: Session) -> OverviewOut:
-    """Headline KPIs across facilities, bookings, issues, work orders and assets."""
+    """Headline KPIs across facilities, bookings, issues, work orders and assets.
+
+    Also includes system-wide notification load for the administrator dashboard.
+    """
     now = utc_now()
     issues_total = _count(db, Issue)
     issues_resolved = _count(db, Issue, Issue.status == "resolved")
@@ -175,6 +179,14 @@ def get_overview(db: Session) -> OverviewOut:
         maintenance_plans_active=plans_active,
         maintenance_plans_due=plans_due,
         maintenance_plans_overdue=plans_overdue,
+        notifications_total=_count(db, Notification),
+        notifications_unread=_count(db, Notification, Notification.is_read.is_(False)),
+        notifications_high_priority_unread=_count(
+            db,
+            Notification,
+            Notification.is_read.is_(False),
+            Notification.priority.in_(("high", "critical")),
+        ),
     )
 
 

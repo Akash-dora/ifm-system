@@ -21,6 +21,7 @@ from src.services.auth.router import (
 )
 from src.services.facilities.router import bookings_router, facilities_router
 from src.services.issues.router import issues_router, work_orders_router
+from src.services.notifications.router import router as notifications_router
 
 API_PREFIX = "/api/v1"
 
@@ -46,8 +47,8 @@ def create_app(*, init_db: bool = True) -> FastAPI:
         version="1.0.0",
         description=(
             "REST API for facility bookings, issue and work-order management, "
-            "asset and preventive maintenance tracking, analytics and "
-            "role-based access control."
+            "asset and preventive maintenance tracking, in-app notifications, "
+            "analytics and role-based access control."
         ),
         lifespan=lifespan,
     )
@@ -81,6 +82,7 @@ def create_app(*, init_db: bool = True) -> FastAPI:
         bookings_router,
         issues_router,
         work_orders_router,
+        notifications_router,
         assets_router,
         plans_router,
         analytics_router,

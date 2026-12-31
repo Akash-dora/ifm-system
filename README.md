@@ -3,7 +3,8 @@
 REST API backend for campus infrastructure and facilities maintenance: facility
 search and booking, complaint (issue) registration and tracking, work-order
 assignment with SLA tracking and escalation, asset inventory with preventive
-maintenance schedules, analytics dashboards, and role-based authentication and
+maintenance schedules, analytics dashboards, an in-app notification centre
+with preventive maintenance reminders, and role-based authentication and
 authorisation.
 
 This repository is the implementation deliverable for the Software Engineering
@@ -49,9 +50,10 @@ narrative, prompts, decisions and before/after evidence are in
 | 2 | **Facility & Booking** – facility catalogue search, booking requests, approval/rejection/cancellation with overlap control | `src/services/facilities/` | `UC02`–`UC04`, actor rules; supports `FR-INF-028` |
 | 3 | **Issue & Work Order** – complaint registration and tracking, conversion to work order, SLA due time, technician workflow, escalation of breached work orders, feedback | `src/services/issues/` | `US-INF-001`, `002`, `004`, `005`, `006`; `FR-INF-004`, `006`, `007`, `009`–`016` |
 | 4 | **Asset & Preventive Maintenance** – asset register with history, preventive-maintenance plans, due/overdue tracking and completion roll-forward | `src/services/assets/` | `US-INF-007`, `008`, `009`; `FR-INF-001`–`003`, `017`–`019` |
-| 5 | **Analytics & Reporting** – role-protected dashboards: overview KPIs, issue, work-order, facility and asset analytics | `src/services/analytics/` | `US-INF-014`; `FR-INF-028` |
+| 5 | **Analytics & Reporting** – role-protected dashboards: overview KPIs, issue, work-order, facility and asset analytics, plus notification load KPIs | `src/services/analytics/` | `US-INF-014`; `FR-INF-028` |
+| 6 | **Notifications & Reminders** – in-app notification centre, transactional event notifications, user inbox APIs and the admin-triggered maintenance reminder sweep | `src/services/notifications/` | `US-INF-006`; `FR-INF-006`, `008`, `015`, `019`, `022` |
 
-The API exposes **45 operations across 38 paths**; interactive documentation
+The API exposes **50 operations across 43 paths**; interactive documentation
 is generated automatically at `/docs` (Swagger UI) and `/redoc`.
 
 ## Technology stack
@@ -106,7 +108,7 @@ student-performance/
 │   ├── database.py            Engine, session factory, get_db dependency
 │   ├── models.py              User, Facility, Booking, Issue, WorkOrder,
 │   │                          IssueStatusHistory, Asset, MaintenancePlan,
-│   │                          AssetHistory, AuditLog
+│   │                          AssetHistory, AuditLog, Notification
 │   ├── security.py            PBKDF2 password hashing and JWT helpers
 │   ├── dependencies.py        Annotated FastAPI dependencies (session, current user, roles)
 │   ├── authorization.py       Resource-level access policies
@@ -119,8 +121,9 @@ student-performance/
 │       ├── facilities/        Schemas, service, router for facilities/bookings
 │       ├── issues/            Schemas, service, router for issues/work orders
 │       ├── assets/            Schemas, service, schedule, router for assets/plans
-│       └── analytics/         Schemas, service, router for dashboards
-├── tests/                     pytest fixtures, helpers and 6 test modules
+│       ├── analytics/         Schemas, service, router for dashboards
+│       └── notifications/     Schemas, service, router for notifications and reminders
+├── tests/                     pytest fixtures, helpers and 7 test modules
 ├── AI_ENGINEERING_JOURNAL.md  Prompt/interaction log with validation notes
 ├── requirements.txt           Pinned dependencies
 └── pyproject.toml             Black, Ruff and pytest configuration
@@ -199,6 +202,15 @@ Authorisation is enforced on the server for every request:
   `resolved_at − issue.created_at`, and average feedback rating is computed only
   over issues that have feedback. Empty databases return zeros and `null`
   averages instead of errors.
+- **Notifications and reminders** – transactional event hooks create in-app
+  notifications for issue creation, every issue status change, work-order
+  assignment and overdue escalation, and for booking approval/rejection; the
+  admin-triggered maintenance reminder sweep notifies active admins and
+  technicians about due or overdue maintenance plans (idempotent per plan
+  and recipient). Notification kinds: `issue_created`, `issue_status_changed`,
+  `work_order_assigned`, `work_order_escalated`, `booking_decided`,
+  `maintenance_due`. Delivery is in-app only: no external e-mail, SMS or
+  push gateway is used.
 
 ## Getting started
 
@@ -244,6 +256,7 @@ tracked.
 | `SLA_HOURS_MEDIUM` | `48` | Resolution SLA hours for medium-priority work orders |
 | `SLA_HOURS_HIGH` | `24` | Resolution SLA hours for high-priority work orders |
 | `SLA_HOURS_CRITICAL` | `4` | Resolution SLA hours for critical-priority work orders |
+| `REMINDER_LOOKAHEAD_DAYS` | `3` | Default look-ahead window in days for the admin-triggered maintenance reminder sweep |
 | `ADMIN_EMAIL` | *(unset)* | Optional bootstrap administrator email |
 | `ADMIN_PASSWORD` | *(unset)* | Optional bootstrap administrator password |
 | `ADMIN_NAME` | `Facilities Administrator` | Display name of the bootstrap administrator |
@@ -284,7 +297,7 @@ Verified results at the final commit:
 
 | Check | Result |
 |-------|--------|
-| `pytest` | **92 passed** (82 test functions; parametrised cases expand the total to 92), 1 third-party Starlette deprecation warning |
+| `pytest` | **102 passed** (102 collected test cases across 7 test modules), 1 third-party Starlette deprecation warning |
 | `ruff check .` | All checks passed (no per-file ignores) |
 | `black --check src tests` | Clean |
 
@@ -299,6 +312,7 @@ database file.
 | `tests/test_assets.py` | Asset registration/history/duplicates, retirement behaviour, plan creation/filters/rescheduling/completion roll-forward |
 | `tests/test_schedule.py` | Date arithmetic (month-end clamping, frequency mappings) and time helpers |
 | `tests/test_analytics.py` | Overview KPIs, issue/work-order/facility/asset analytics, empty-database behaviour, admin-only access |
+| `tests/test_notifications.py` | Issue/work-order/booking/escalation event notifications, maintenance reminder sweep idempotency and admin-only access, inbox scoping, unread counts, read/read-all, database constraints and dedupe key, notification KPIs in the analytics overview |
 
 ## API summary
 
@@ -322,6 +336,8 @@ and example payloads are in [docs/API.md](docs/API.md).
 | Assets | `GET /assets`, `GET /assets/{id}`, `GET /maintenance-plans`, `GET /maintenance-plans/{id}` | Admin or technician |
 | Assets & plans | `POST /assets`, `PATCH /assets/{id}`, `POST /assets/{id}/maintenance-plans`, `PATCH /maintenance-plans/{id}`, `POST /maintenance-plans/{id}/complete` | Admin |
 | Analytics | `GET /analytics/overview`, `/analytics/issues`, `/analytics/work-orders`, `/analytics/facilities`, `/analytics/assets` | Admin |
+| Notifications | `GET /notifications`, `GET /notifications/unread-count`, `POST /notifications/read-all`, `POST /notifications/{id}/read` | Any authenticated user (own notifications only) |
+| Notifications | `POST /notifications/maintenance-reminders` | Admin |
 | Meta | `GET /`, `GET /health` | Public |
 
 Error responses are JSON objects with a `detail` field: `400` bad request /
@@ -335,10 +351,10 @@ validation failure.
 The following items from the requirements catalogue are **not** implemented in
 this version and are documented as future work:
 
-- Notification delivery (email/SMS) for status changes and reminders
-  (`FR-INF-008`, `FR-INF-019`, `FR-INF-022`) and the escalation *matrix*
-  notification (`FR-INF-015` – the API flags and escalates work orders, but
-  delivery to the next authority is out of scope).
+- External e-mail/SMS/push delivery for status changes and reminders
+  (`FR-INF-008`, `FR-INF-019`, `FR-INF-022`) and the escalation matrix
+  (`FR-INF-015`) – the delivered channel is the in-app notification
+  centre only.
 - Complaint photo/video uploads (`FR-INF-005`), QR-code generation/scanning
   (`FR-INF-002`, `FR-INF-013`), external contractor assignment (`FR-INF-011`),
   AMC/CMC contracts, fire-equipment inventory, budgets, inspections and energy
@@ -368,8 +384,10 @@ a token, and the ReDoc reference at `/redoc`.
 - [docs/REPORT.md](docs/REPORT.md) – assignment write-up: service prioritisation,
   architecture, use of AI coding assistant, conventional coding and AI-assisted
   refactoring, test evidence, conclusion and screenshots.
-- [docs/IFM_Assignment_Report_with_Screenshots.docx](docs/IFM_Assignment_Report_with_Screenshots.docx)
-  – formatted Word version of the report including all eight screenshots.
+- [docs/IFM_Assignment_Report.docx](docs/IFM_Assignment_Report.docx)
+  – formatted Word version of the report.
+- [docs/agentic/](docs/agentic/) – the five stage artifacts
+  (`01-planner.md` … `05-reviewer.md`) of the multi-agent workflow run.
 - [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md) – annotated screenshots of the
   running API.
 - [docs/API.md](docs/API.md) – complete endpoint reference with roles, payloads

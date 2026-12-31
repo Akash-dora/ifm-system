@@ -27,6 +27,11 @@ from src.services.issues.schemas import (
     IssueCreate,
     ResolveRequest,
 )
+from src.services.notifications.service import (
+    active_users_with_roles,
+    notify_user,
+    notify_users,
+)
 from src.time_utils import as_utc
 
 ACTIVE_WORK_ORDER_STATUSES = ("assigned", "in_progress", "blocked")
@@ -50,15 +55,16 @@ def _truncate(text: str | None, length: int = 300) -> str | None:
 
 def _add_history(
     db: Session, issue_id: int, status: str, actor_id: int | None, note: str | None
-) -> None:
-    db.add(
-        IssueStatusHistory(
-            issue_id=issue_id,
-            status=status,
-            changed_by=actor_id,
-            note=_truncate(note),
-        )
+) -> IssueStatusHistory:
+    entry = IssueStatusHistory(
+        issue_id=issue_id,
+        status=status,
+        changed_by=actor_id,
+        note=_truncate(note),
     )
+    db.add(entry)
+    db.flush()
+    return entry
 
 
 def _get_issue_history(db: Session, issue_id: int) -> list[IssueStatusHistory]:
@@ -121,6 +127,19 @@ def create_issue(db: Session, actor: User, payload: IssueCreate) -> Issue:
         "issue",
         issue.id,
         f"{issue.ticket_number} category={issue.category} urgency={issue.urgency}",
+    )
+    notify_user(
+        db,
+        user_id=issue.reporter_id,
+        kind="issue_created",
+        title=f"Issue {issue.ticket_number} reported",
+        message=(
+            f"Your issue {issue.ticket_number} was reported in category "
+            f"{issue.category} with {issue.urgency} urgency."
+        ),
+        entity_type="issue",
+        entity_id=issue.id,
+        event_key=f"issue_created:issue:{issue.id}",
     )
     db.commit()
     db.refresh(issue)
@@ -258,7 +277,7 @@ def assign_work_order(
     default_note = (
         f"Assigned to technician #{technician.id} with {effective_priority} priority"
     )
-    _add_history(db, issue.id, "assigned", actor.id, note or default_note)
+    _sync_issue_status(db, issue, "assigned", actor, note or default_note)
     audit_details = (
         f"Issue #{issue.id} -> technician #{technician.id}, "
         f"priority={effective_priority}, due={due_at.isoformat()}"
@@ -270,6 +289,20 @@ def assign_work_order(
         "work_order",
         work_order.id,
         audit_details,
+    )
+    notify_user(
+        db,
+        user_id=technician.id,
+        kind="work_order_assigned",
+        title=f"Work order {work_order.work_order_number} assigned",
+        message=(
+            f"You were assigned work order {work_order.work_order_number} for "
+            f"issue {issue.ticket_number} with {effective_priority} priority; "
+            f"SLA due {as_utc(due_at).isoformat()}."
+        ),
+        entity_type="work_order",
+        entity_id=work_order.id,
+        event_key=f"work_order_assigned:work_order:{work_order.id}",
     )
     db.commit()
     db.refresh(work_order)
@@ -309,10 +342,25 @@ def get_work_order(db: Session, actor: User, work_order_id: int) -> WorkOrder:
 
 def _sync_issue_status(
     db: Session, issue: Issue, status: str, actor: User, note: str | None
-) -> None:
-    """Mirror a work-order status on its issue and append a history entry."""
+) -> IssueStatusHistory:
+    """Mirror a work-order status on its issue, add history and notify the reporter."""
     issue.status = status
-    _add_history(db, issue.id, status, actor.id, note)
+    entry = _add_history(db, issue.id, status, actor.id, note)
+    note_text = note.strip() if note else None
+    message = f"Your issue {issue.ticket_number} is now {status}."
+    if note_text:
+        message = f"{message} Note: {note_text}"
+    notify_user(
+        db,
+        user_id=issue.reporter_id,
+        kind="issue_status_changed",
+        title=f"Issue {issue.ticket_number} status: {status}",
+        message=message,
+        entity_type="issue",
+        entity_id=issue.id,
+        event_key=f"issue_status_changed:issue:{issue.id}:history:{entry.id}",
+    )
+    return entry
 
 
 def start_work_order(
@@ -415,6 +463,7 @@ def escalate_overdue_work_orders(db: Session, actor: User) -> list[WorkOrder]:
             .order_by(WorkOrder.sla_due_at)
         )
     )
+    admins = active_users_with_roles(db, ("admin",))
     for work_order in overdue:
         work_order.escalated_at = now
         work_order.escalation_level += 1
@@ -426,6 +475,38 @@ def escalate_overdue_work_orders(db: Session, actor: User) -> list[WorkOrder]:
             "work_order",
             work_order.id,
             f"level={work_order.escalation_level} due={due_text}",
+        )
+        issue = db.get(Issue, work_order.issue_id)
+        ticket_number = (
+            issue.ticket_number
+            if issue is not None
+            else f"IFM-{work_order.issue_id:06d}"
+        )
+        recipients = list(admins)
+        technician = db.get(User, work_order.technician_id)
+        if technician is not None and technician.is_active:
+            recipients.append(technician)
+        notify_users(
+            db,
+            recipients,
+            kind="work_order_escalated",
+            title=(
+                f"Work order {work_order.work_order_number} escalated "
+                f"(level {work_order.escalation_level})"
+            ),
+            message=(
+                f"Work order {work_order.work_order_number} for issue "
+                f"{ticket_number} ({work_order.priority} priority) is overdue; "
+                f"SLA due {due_text}. Escalated to level "
+                f"{work_order.escalation_level}."
+            ),
+            priority="high",
+            entity_type="work_order",
+            entity_id=work_order.id,
+            event_key=(
+                f"work_order_escalated:work_order:{work_order.id}:"
+                f"level:{work_order.escalation_level}"
+            ),
         )
     if overdue:
         db.commit()

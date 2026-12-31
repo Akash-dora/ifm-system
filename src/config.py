@@ -21,6 +21,7 @@ class Settings:
     jwt_algorithm: str
     jwt_expire_minutes: int
     password_hash_iterations: int
+    reminder_lookahead_days: int
     sla_hours: dict[str, int]
 
 
@@ -36,6 +37,7 @@ def get_settings() -> Settings:
         jwt_algorithm="HS256",
         jwt_expire_minutes=int(os.getenv("JWT_EXPIRE_MINUTES", "60")),
         password_hash_iterations=int(os.getenv("PASSWORD_HASH_ITERATIONS", "390000")),
+        reminder_lookahead_days=int(os.getenv("REMINDER_LOOKAHEAD_DAYS", "3")),
         sla_hours={
             "low": int(os.getenv("SLA_HOURS_LOW", "72")),
             "medium": int(os.getenv("SLA_HOURS_MEDIUM", "48")),
